@@ -1,6 +1,6 @@
 {
   "name": "OptiBreak",
-  "description": "Rappels visuels et sonores facultatifs pour appliquer la règle du 20-20-20.",
+  "description": "Visual and optional audio reminders to help follow the 20-20-20 rule.\n\nRappels visuels et sonores facultatifs pour faciliter l'application de la règle du 20-20-20.",
   "uuid": "optibreak@runbox.com",
   "shell-version": [
     "43"
