@@ -229,6 +229,6 @@ To help identify problems, the following information should be provided:
 
 ## License
 
-OptiBreak is distributed under the **GNU General Public License version 3 (GPLv3)**.
+OptiBreak is distributed under the **GNU General Public License version 3 or later (GPLv3 or later)**.
 
 The full license text is available in the [LICENSE](LICENSE) file.
