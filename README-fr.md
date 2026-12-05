@@ -159,7 +159,7 @@ Si OptiBreak a été installé depuis le dépôt GitHub à l'aide de Git, les mi
 git -C "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/optibreak@runbox.com" pull --ff-only
 ```
 
-Cette procédure suppose que le dépôt local n'a pas fait l'objet de modifications incompatibles avec la mise à jour.
+Si des fichiers de l'extension ont été modifiés localement, Git peut refuser la mise à jour.
 
 ### Mise à jour manuelle
 
