@@ -1,5 +1,7 @@
 # OptiBreak
 
+**English** | [Français](README-fr.md)
+
 OptiBreak is a **GNOME Shell** extension that provides visual and optional audio reminders to help users follow the 20-20-20 rule while using a computer.
 
 ## The 20-20-20 rule
