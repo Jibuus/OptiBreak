@@ -1,8 +1,10 @@
 {
   "name": "OptiBreak",
-  "description": "Indique chaque moment où vous devez prendre soin de vos yeux.",
+  "description": "Rappels visuels et sonores facultatifs pour appliquer la règle du 20-20-20.",
   "uuid": "optibreak@runbox.com",
   "shell-version": [
     "43"
-  ]
+  ],
+  "url": "https://github.com/Jibuus/OptiBreak",
+  "version": 1
 }
