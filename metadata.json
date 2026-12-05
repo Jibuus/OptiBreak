@@ -1,0 +1,8 @@
+{
+  "name": "OptiBreak",
+  "description": "Indique chaque moment où vous devez prendre soin de vos yeux.",
+  "uuid": "optibreak@runbox.com",
+  "shell-version": [
+    "43"
+  ]
+}
