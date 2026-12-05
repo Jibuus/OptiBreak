@@ -46,6 +46,17 @@ class EyeIndicator extends PanelMenu.Button {
 });
 
 // ============================================================================
+// Switch menu item that keeps the submenu open
+// ============================================================================
+const PersistentSwitchMenuItem = GObject.registerClass(
+class PersistentSwitchMenuItem extends PopupMenu.PopupSwitchMenuItem {
+    // Toggle the switch without emitting the menu activation signal
+    activate(_event) {
+        this.toggle();
+    }
+});
+
+// ============================================================================
 // Main extension class
 // ============================================================================
 class Extension {
@@ -447,10 +458,10 @@ class Extension {
 
         // Add the sound cue setting
         this._soundItem =
-            new PopupMenu.PopupSwitchMenuItem(
+            new PersistentSwitchMenuItem(
                 'Son des rappels',
                 this._sound
-            );
+        );
 
         this._quickToggle.menu.addMenuItem(
             this._soundItem
@@ -470,10 +481,10 @@ class Extension {
 
         // Add the automatic fullscreen suspension setting
         this._fullscreenItem =
-            new PopupMenu.PopupSwitchMenuItem(
+            new PersistentSwitchMenuItem(
                 'Pause automatique en plein écran',
                 this._avoidFullscreen
-            );
+        );
 
         this._quickToggle.menu.addMenuItem(
             this._fullscreenItem
