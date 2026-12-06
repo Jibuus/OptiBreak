@@ -2,7 +2,7 @@
 // ============================================================================
 // Imports and constants
 // ============================================================================
-const {GObject, St, GLib, Gio, Gst} = imports.gi;
+const {GObject, St, GLib, Gio} = imports.gi;
 
 const ExtensionUtils = imports.misc.extensionUtils;
 const Main = imports.ui.main;
@@ -15,6 +15,7 @@ const Me = ExtensionUtils.getCurrentExtension();
 const PAUSE_SECONDS = 20 * 60;
 const ALERT_SECONDS = 20;
 const BLINK_MS = 500;
+const US_PER_SECOND = 1000000;
 
 // ============================================================================
 // Top bar indicator
@@ -75,9 +76,15 @@ class Extension {
         // Timer and countdown state
         this._tickId = 0;
         this._blinkId = 0;
-        this._alertSteps = 0;
-        this._remaining = PAUSE_SECONDS;
-        // Set of active audio players
+        this._toggleId = 0;
+        this._fullscreenId = 0;
+        this._remainingUs = PAUSE_SECONDS * US_PER_SECOND;
+        this._deadline = null;
+        this._alertStart = null;
+
+        // Audio is initialized only when a sound cue is requested
+        this._gst = null;
+        this._gstUnavailable = false;
         this._players = new Set();
 
         // Default settings
@@ -108,18 +115,23 @@ class Extension {
                 this._configPath,
                 GLib.KeyFileFlags.NONE
             );
-
-            this._active =
-                file.get_boolean('Settings', 'active');
-
-            this._sound =
-                file.get_boolean('Settings', 'sound');
-
-            this._avoidFullscreen =
-                file.get_boolean('Settings', 'fullscreen');
-
         } catch (e) {
-            // On error, retain any values that have not yet been overwritten
+            // A missing or unreadable file leaves the defaults unchanged
+            return;
+        }
+
+        // Read each setting independently so that a missing or invalid
+        // value cannot prevent other valid preferences from being loaded
+        for (const [key, property] of [
+            ['active', '_active'],
+            ['sound', '_sound'],
+            ['fullscreen', '_avoidFullscreen'],
+        ]) {
+            try {
+                this[property] = file.get_boolean('Settings', key);
+            } catch (e) {
+                // Retain the default value for this setting
+            }
         }
     }
 
@@ -197,9 +209,10 @@ class Extension {
             }
 
             // Reset the countdown when reminders are enabled
-            this._remaining = PAUSE_SECONDS;
+            this._resetCountdown();
 
         } else {
+            this._deadline = null;
             this._stopAlert();
             this._stopSounds();
 
@@ -234,47 +247,56 @@ class Extension {
                 'Pause des yeux en cours';
 
         } else {
-            const minutes = Math.floor(
-                this._remaining / 60
+            const remaining = Math.ceil(
+                this._remainingUs / US_PER_SECOND
             );
-
-            const seconds = String(
-                this._remaining % 60
-            ).padStart(2, '0');
+            const minutes = Math.floor(remaining / 60);
+            const seconds = String(remaining % 60).padStart(2, '0');
 
             this._remainingItem.label.text =
                 `Prochaine pause : ${minutes} min ${seconds} s`;
         }
     }
 
-    // Manage the countdown on each main timer callback
+    // Reset the countdown and start measuring time unless suspended
+    _resetCountdown(now = GLib.get_monotonic_time()) {
+        this._remainingUs = PAUSE_SECONDS * US_PER_SECOND;
+        this._deadline = this._active && !this._fullscreen()
+            ? now + this._remainingUs : null;
+    }
+
+    // Suspend the countdown or cancel an ongoing reminder
+    _suspendCountdown(now) {
+        if (this._blinkId) {
+            this._stopAlert();
+            this._stopSounds();
+            this._remainingUs = PAUSE_SECONDS * US_PER_SECOND;
+        } else if (this._deadline !== null) {
+            this._remainingUs = Math.max(0, this._deadline - now);
+        }
+
+        this._deadline = null;
+    }
+
+    // Measure elapsed time instead of counting timer callbacks
     _tick() {
-        // Do not decrement the countdown when reminders are disabled
         if (!this._active) {
             this._updateCountdown();
             return;
         }
 
-        // Suspend the countdown in fullscreen mode
+        const now = GLib.get_monotonic_time();
+
         if (this._fullscreen()) {
-            // Cancel any ongoing reminder and reset the countdown
-            if (this._blinkId) {
-                this._stopAlert();
-                this._stopSounds();
-                this._remaining = PAUSE_SECONDS;
-            }
+            this._suspendCountdown(now);
+        } else if (!this._blinkId) {
+            // Recreate the deadline from the saved duration after suspension
+            if (this._deadline === null)
+                this._deadline = now + this._remainingUs;
 
-            this._updateCountdown();
-            return;
-        }
+            this._remainingUs = Math.max(0, this._deadline - now);
 
-        // Decrement the countdown only when no reminder is in progress
-        if (!this._blinkId) {
-            this._remaining = Math.max(
-                0, this._remaining - 1
-            );
-
-            if (this._remaining === 0)
+            if (this._remainingUs === 0)
                 this._startAlert();
         }
 
@@ -293,41 +315,50 @@ class Extension {
             this._blinkId)
             return;
 
-        this._alertSteps = 0;
-        this._playSound();
+        this._deadline = null;
+        this._alertStart = GLib.get_monotonic_time();
 
-        // Alternate between the normal and red icons at regular intervals
+        // Alternate icons according to elapsed time, not callback count
         this._blinkId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT,
             BLINK_MS,
             () => {
-                this._alertSteps++;
+                const now = GLib.get_monotonic_time();
+
+                // Also check fullscreen here to avoid an end cue on cancellation
+                if (this._fullscreen()) {
+                    this._blinkId = 0;
+                    this._stopAlert();
+                    this._stopSounds();
+                    this._remainingUs = PAUSE_SECONDS * US_PER_SECOND;
+                    this._deadline = null;
+                    this._updateCountdown();
+                    return GLib.SOURCE_REMOVE;
+                }
+
+                const elapsed = now - this._alertStart;
+
+                if (elapsed >= ALERT_SECONDS * US_PER_SECOND) {
+                    // The running source removes itself on return
+                    this._blinkId = 0;
+                    this._stopAlert();
+                    this._resetCountdown(now);
+                    this._playSound();
+                    this._updateCountdown();
+                    return GLib.SOURCE_REMOVE;
+                }
 
                 if (this._indicator) {
                     this._indicator.setAlert(
-                        this._alertSteps % 2 === 1
+                        Math.floor(elapsed / (BLINK_MS * 1000)) % 2 === 1
                     );
-                }
-
-                // End the reminder when the expected number of icon switches is reached
-                if (this._alertSteps >=
-                    ALERT_SECONDS * 1000 / BLINK_MS) {
-
-                    this._blinkId = 0;
-
-                    if (this._indicator)
-                        this._indicator.setAlert(false);
-
-                    // Request the end sound cue and reset the countdown
-                    this._playSound();
-                    this._remaining = PAUSE_SECONDS;
-
-                    return GLib.SOURCE_REMOVE;
                 }
 
                 return GLib.SOURCE_CONTINUE;
             }
         );
+
+        this._playSound();
     }
 
     // Interrupt the visual reminder and restore the normal icon
@@ -337,6 +368,8 @@ class Extension {
             this._blinkId = 0;
         }
 
+        this._alertStart = null;
+
         if (this._indicator)
             this._indicator.setAlert(false);
     }
@@ -344,65 +377,106 @@ class Extension {
     // ========================================================================
     // Sound cue management
     // ========================================================================
+    // Load GStreamer lazily and keep visual reminders available without it
+    _getGst() {
+        if (this._gstUnavailable)
+            return null;
+
+        if (!this._gst) {
+            try {
+                const Gst = imports.gi.Gst;
+                Gst.init(null);
+                this._gst = Gst;
+            } catch (e) {
+                this._gstUnavailable = true;
+                logError(e, 'OptiBreak : audio indisponible');
+            }
+        }
+
+        return this._gst;
+    }
+
     // Play the sound cue when playback conditions are met
     _playSound() {
-        if (!this._sound ||
-            !this._active ||
-            this._fullscreen())
-            return;
+        let info = null;
 
-        const player = Gst.ElementFactory.make(
-            'playbin', null
-        );
+        try {
+            if (!this._sound || !this._active || this._fullscreen())
+                return;
 
-        if (!player)
-            return;
+            const Gst = this._getGst();
+            if (!Gst)
+                return;
 
-        player.uri = Gio.File.new_for_path(
-            Me.path + '/audio/ding.mp3'
-        ).get_uri();
+            const player = Gst.ElementFactory.make('playbin', null);
+            if (!player) {
+                log('OptiBreak : lecteur audio indisponible');
+                return;
+            }
 
-        // Monitor GStreamer bus messages
-        const bus = player.get_bus();
-        bus.add_signal_watch();
+            // Track resources as soon as they are acquired, including
+            // partially initialized players, so errors cannot bypass cleanup
+            info = {player, Gst, bus: null, watching: false, signalId: 0};
+            this._players.add(info);
 
-        // Stop the player at the end of playback or on error
-        const signalId = bus.connect(
-            'message',
-            (_bus, message) => {
-                if (
-                    message.type === Gst.MessageType.EOS ||
-                    message.type === Gst.MessageType.ERROR
-                ) {
+            player.uri = Gio.File.new_for_path(
+                Me.path + '/audio/ding.mp3'
+            ).get_uri();
+
+            info.bus = player.get_bus();
+            info.bus.add_signal_watch();
+            info.watching = true;
+            info.signalId = info.bus.connect('message', (_bus, message) => {
+                if (message.type === Gst.MessageType.ERROR) {
+                    try {
+                        const [error] = message.parse_error();
+                        logError(error, 'OptiBreak : erreur de lecture audio');
+                    } catch (e) {
+                        logError(e, 'OptiBreak : erreur audio');
+                    } finally {
+                        this._stopPlayer(player);
+                    }
+                } else if (message.type === Gst.MessageType.EOS) {
                     this._stopPlayer(player);
                 }
+            });
+
+            if (player.set_state(Gst.State.PLAYING) === Gst.StateChangeReturn.FAILURE) {
+                log('OptiBreak : démarrage de la lecture audio impossible');
+                this._stopPlayer(player);
             }
-        );
+        } catch (e) {
+            if (info)
+                this._stopPlayer(info.player);
+            logError(e, 'OptiBreak : lecture audio impossible');
+        }
+    }
 
-        // Track the player and the information needed for cleanup
-        this._players.add({
-            player, bus, signalId
-        });
-
-        if (
-            player.set_state(Gst.State.PLAYING) ===
-            Gst.StateChangeReturn.FAILURE
-        ) {
-            this._stopPlayer(player);
+    // Attempt each cleanup step independently, even if another step fails
+    _cleanup(action) {
+        try {
+            action();
+        } catch (e) {
+            logError(e, 'OptiBreak : libération de ressource impossible');
         }
     }
 
     // Stop an audio player and release its associated resources
     _stopPlayer(player) {
         for (const info of this._players) {
-            if (info.player === player) {
-                info.bus.disconnect(info.signalId);
-                info.bus.remove_signal_watch();
+            if (info.player !== player)
+                continue;
 
-                info.player.set_state(Gst.State.NULL);
-                this._players.delete(info);
-                break;
-            }
+            this._players.delete(info);
+            if (info.signalId)
+                this._cleanup(() => info.bus.disconnect(info.signalId));
+            if (info.watching)
+                this._cleanup(() => info.bus.remove_signal_watch());
+            this._cleanup(() => {
+                if (player.set_state(info.Gst.State.NULL) === info.Gst.StateChangeReturn.FAILURE)
+                    log('OptiBreak : arrêt du lecteur audio impossible');
+            });
+            break;
         }
     }
 
@@ -418,7 +492,17 @@ class Extension {
     // ========================================================================
     // Initialize resources and integrate OptiBreak into Quick Settings
     enable() {
-        Gst.init(null);
+        try {
+            this._enable();
+        } catch (e) {
+            // Roll back resources acquired before the activation failed
+            this.disable();
+            throw e;
+        }
+    }
+
+    _enable() {
+        this._gstUnavailable = false;
 
         this._quickIndicator =
             new QuickSettings.SystemIndicator();
@@ -494,8 +578,8 @@ class Extension {
             'toggled',
             (_item, state) => {
                 this._avoidFullscreen = state;
+                this._tick();
                 this._saveSettings();
-                this._updateCountdown();
             }
         );
 
@@ -551,6 +635,16 @@ class Extension {
         // Apply the saved activation state
         this._setActive(this._active);
 
+        // Track fullscreen transitions so suspended time is not counted.
+        // The periodic checks remain as a fallback if the signal is unavailable.
+        try {
+            this._fullscreenId = global.display.connect(
+                'in-fullscreen-changed', () => this._tick()
+            );
+        } catch (e) {
+            logError(e, 'OptiBreak : surveillance plein écran indisponible');
+        }
+
         // Start the main timer at nominal one-second intervals
         this._tickId = GLib.timeout_add_seconds(
             GLib.PRIORITY_DEFAULT,
@@ -567,37 +661,46 @@ class Extension {
     // ========================================================================
     // Stop the extension and release its resources
     disable() {
-        // Stop the main timer
+        // Stop the main timer and disconnect external signals first
         if (this._tickId) {
-            GLib.Source.remove(this._tickId);
+            const id = this._tickId;
             this._tickId = 0;
+            this._cleanup(() => GLib.Source.remove(id));
         }
 
-        // Disconnect the main toggle signal
-        if (this._quickToggle && this._toggleId)
-            this._quickToggle.disconnect(this._toggleId);
+        if (this._fullscreenId) {
+            const id = this._fullscreenId;
+            this._fullscreenId = 0;
+            this._cleanup(() => global.display.disconnect(id));
+        }
 
+        if (this._quickToggle && this._toggleId)
+            this._cleanup(() => this._quickToggle.disconnect(this._toggleId));
         this._toggleId = 0;
 
-        // Interrupt the visual reminder and stop ongoing audio playback
-        this._stopAlert();
-        this._stopSounds();
+        // Interrupt the reminder and stop all audio, even on partial activation
+        this._cleanup(() => this._stopAlert());
+        this._blinkId = 0;
+        this._alertStart = null;
+        this._deadline = null;
+        this._cleanup(() => this._stopSounds());
+        this._gst = null;
+        this._gstUnavailable = false;
 
         if (this._indicator) {
-            this._indicator.destroy();
+            this._cleanup(() => this._indicator.destroy());
             this._indicator = null;
         }
 
         this._remainingItem = null;
 
-        // Destroy the components integrated into Quick Settings
         if (this._quickToggle) {
-            this._quickToggle.destroy();
+            this._cleanup(() => this._quickToggle.destroy());
             this._quickToggle = null;
         }
 
         if (this._quickIndicator) {
-            this._quickIndicator.destroy();
+            this._cleanup(() => this._quickIndicator.destroy());
             this._quickIndicator = null;
         }
 
