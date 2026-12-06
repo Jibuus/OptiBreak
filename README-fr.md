@@ -49,20 +49,32 @@ L'interface d'OptiBreak est actuellement disponible uniquement en français.
 ## Compatibilité et prérequis
 
 - **Environnement cible :** GNOME Shell 43.
-- **Version utilisée pour le développement :** GNOME Shell 43.9.
+- **Version utilisée pour le développement et les tests :** GNOME Shell 43.9.
 - **Autres versions de GNOME Shell :** compatibilité non testée.
 - **Langage de programmation :** JavaScript (GJS).
 - **Langue de l'interface :** français uniquement.
-- **Audio :** GStreamer, ses bindings GObject Introspection et les composants nécessaires à la lecture des fichiers MP3.
-- **Installation et mise à jour avec Git :** Git (facultatif si l'installation est effectuée manuellement).
+- **Audio (facultatif) :** GStreamer, ses bindings GObject Introspection et les composants nécessaires à la lecture des fichiers MP3. Ces dépendances ne sont pas nécessaires aux rappels visuels.
+- **Git (facultatif) :** nécessaire uniquement pour l'installation et la mise à jour avec Git.
 
 ## Installation
 
-OptiBreak peut être installé depuis son dépôt GitHub, soit à l'aide de Git, soit manuellement à partir d'une archive ZIP. Les deux méthodes installent l'extension dans l'espace de l'utilisateur et ne nécessitent pas de droits administrateur.
+OptiBreak peut être installé à partir d'une release GitHub ou à l'aide de Git. Les deux méthodes installent l'extension dans l'espace de l'utilisateur et ne nécessitent pas de droits administrateur.
 
-### Méthode 1 : installation avec Git
+### Méthode 1 : installation depuis une release GitHub 
 
-Cette méthode permet de télécharger l'extension depuis le terminal et de récupérer ultérieurement les mises à jour à l'aide de Git.
+1. Accéder à la [page des releases d'OptiBreak](https://github.com/Jibuus/OptiBreak/releases).
+2. Sélectionner la version stable souhaitée et télécharger l'archive installable `optibreak-v1.0.0.zip` (pour la version 1.0.0). Ne pas utiliser les archives de code source générées automatiquement par GitHub avec cette procédure.
+3. Ouvrir un terminal dans le répertoire contenant l'archive téléchargée et exécuter :
+
+```bash
+gnome-extensions install optibreak-v1.0.0.zip
+```
+
+Adapter le nom de l'archive à la version téléchargée. Il n'est pas nécessaire de l'extraire au préalable.
+
+### Méthode 2 : installation avec Git
+
+Cette méthode permet de télécharger l'état de la branche par défaut du dépôt et de récupérer ultérieurement les mises à jour à l'aide de Git. Cet état ne correspond pas nécessairement à la dernière release stable.
 
 #### Installation de Git (si nécessaire)
 
@@ -95,14 +107,9 @@ git clone --depth 1 https://github.com/Jibuus/OptiBreak.git \
 
 Les fichiers de l'extension sont ainsi téléchargés directement dans le répertoire des extensions locales de GNOME Shell.
 
-### Méthode 2 : installation manuelle (sans Git)
+### Emplacement des fichiers installés
 
-1. Accéder au [dépôt GitHub d'OptiBreak](https://github.com/Jibuus/OptiBreak).
-2. Cliquer sur **Code**, puis sur **Download ZIP** (télécharger l'archive ZIP).
-3. Extraire l'archive téléchargée.
-4. Renommer le dossier extrait contenant directement le fichier `metadata.json` en `optibreak@runbox.com`.
-5. Dans le gestionnaire de fichiers, afficher les fichiers cachés (`Ctrl + H` dans Fichiers de GNOME), puis accéder au répertoire `~/.local/share/gnome-shell/extensions/`. Créer le répertoire s'il n'existe pas.
-6. Copier le dossier `optibreak@runbox.com` dans ce répertoire.
+Quelle que soit la méthode d'installation utilisée, les fichiers de l'extension sont stockés dans le répertoire `~/.local/share/gnome-shell/extensions/optibreak@runbox.com/` par défaut, ou dans `$XDG_DATA_HOME/gnome-shell/extensions/optibreak@runbox.com/` si la variable d'environnement `XDG_DATA_HOME` est définie et non vide.
 
 Le dossier installé doit notamment contenir les fichiers suivants, sans répertoire intermédiaire :
 
@@ -151,23 +158,35 @@ Une fois activée, l'extension est accessible depuis les paramètres rapides de 
 
 ## Mise à jour
 
+Il est recommandé d'utiliser la méthode de mise à jour correspondant à la méthode d'installation initiale afin de conserver le mode de gestion de l'extension.
+
+### Mise à jour depuis une release GitHub
+
+1. Télécharger l'archive installable de la version souhaitée depuis la [page des releases](https://github.com/Jibuus/OptiBreak/releases).
+2. Noter si l'extension est activée afin de pouvoir rétablir son état après la mise à jour.
+3. Si l'extension est active, la désactiver :
+
+   ```bash
+   gnome-extensions disable optibreak@runbox.com
+   ```
+
+4. Ouvrir un terminal dans le répertoire contenant l'archive et exécuter la commande suivante, en adaptant le nom de l'archive à la version téléchargée :
+
+   ```bash
+   gnome-extensions install --force optibreak-v1.0.0.zip
+   ```
+
+L'option `--force` remplace l'installation existante.
+
 ### Mise à jour avec Git
 
-Si OptiBreak a été installé depuis le dépôt GitHub à l'aide de Git, les mises à jour peuvent être récupérées en exécutant la commande suivante :
+Si OptiBreak a été installé à l'aide de Git, noter si l'extension est activée, la désactiver si elle est active, puis exécuter la commande suivante pour récupérer les mises à jour de la branche suivie :
 
 ```bash
 git -C "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/optibreak@runbox.com" pull --ff-only
 ```
 
 Si des fichiers de l'extension ont été modifiés localement, Git peut refuser la mise à jour.
-
-### Mise à jour manuelle
-
-Si OptiBreak a été installé manuellement :
-
-1. Télécharger et extraire à nouveau l'archive ZIP depuis le dépôt GitHub.
-2. Désactiver l'extension depuis l'application Extensions de GNOME ou à l'aide de la commande `gnome-extensions disable optibreak@runbox.com`.
-3. Remplacer le dossier local `optibreak@runbox.com` par le nouveau dossier extrait, renommé conformément à la procédure d'installation manuelle.
 
 ### Application des modifications
 
@@ -176,9 +195,9 @@ Pour appliquer les modifications, recharger GNOME Shell :
 - **Sous X11 :** appuyer sur `Alt + F2`, saisir `r`, puis appuyer sur Entrée.
 - **Sous Wayland :** fermer la session utilisateur, puis se reconnecter.
 
-Si l'extension a été désactivée pour la mise à jour, la réactiver après le rechargement de GNOME Shell.
+Si l'extension était activée avant la mise à jour, la réactiver après le rechargement de GNOME Shell, puis vérifier son état comme indiqué dans la procédure d'installation.
 
-Les préférences de l'utilisateur sont conservées lors de la mise à jour, quelle que soit la méthode utilisée.
+Les préférences sont enregistrées en dehors du répertoire de l'extension et ne sont pas supprimées par ces procédures de mise à jour.
 
 ## Configuration
 
@@ -230,6 +249,8 @@ Afin de faciliter l'identification des problèmes, il est recommandé de fournir
 - Les éventuels messages d'erreur.
 
 ## Licence
+
+Copyright © 2026 Jibuus.
 
 OptiBreak est distribué sous licence **GNU General Public License version 3 ou ultérieure (GPLv3 ou ultérieure)**.
 
