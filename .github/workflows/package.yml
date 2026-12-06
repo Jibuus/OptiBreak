@@ -1,0 +1,73 @@
+name: Package OptiBreak
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Create extension archive
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release version."
+            exit 1
+          fi
+
+          files=(
+            extension.js
+            metadata.json
+            stylesheet.css
+            LICENSE
+            README.md
+            README-fr.md
+            icons/oeil-b.svg
+            icons/oeil-r.svg
+            audio/ding.mp3
+          )
+
+          for file in "${files[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Missing or empty file: $file"
+              exit 1
+            fi
+          done
+
+          mkdir -p dist
+
+          archive="dist/optibreak-${VERSION}.zip"
+
+          zip -q "$archive" "${files[@]}"
+
+          unzip -t "$archive"
+          unzip -l "$archive"
+
+          sha256sum "$archive"
+
+      - name: Upload extension archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/optibreak-${{ inputs.version }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
